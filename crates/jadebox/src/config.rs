@@ -425,6 +425,12 @@ pub struct CommandDef {
     /// WebAssembly only: fuel per invocation (default `resources.plugin_fuel`).
     #[serde(default)]
     pub fuel: Option<u64>,
+    /// One-line description shown by `help` and `status` (overrides the module's own).
+    #[serde(default)]
+    pub summary: Option<String>,
+    /// Usage line shown by `help NAME`.
+    #[serde(default)]
+    pub usage: Option<String>,
 }
 
 impl Config {

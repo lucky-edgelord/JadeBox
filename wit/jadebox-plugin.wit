@@ -1,0 +1,86 @@
+/// JadeBox shell command plugins.
+///
+/// A plugin is a WebAssembly component that exports `run`. It has no ambient
+/// authority: it sees the sandbox filesystem only through `fs` (filtered by the
+/// command's `fs_read` / `fs_write` capabilities), stdio through `io` or WASI
+/// stdio, and external tools only through `host.call-tool` (filtered by the
+/// command's `tools` capability). WASI is linked with no preopened directories,
+/// no network and no environment beyond what `run` receives.
+package jadebox:plugin@0.1.0;
+
+interface types {
+    record env-var {
+        key: string,
+        value: string,
+    }
+
+    enum entry-kind {
+        file,
+        dir,
+    }
+
+    record file-stat {
+        kind: entry-kind,
+        size: u64,
+        mode: u32,
+        modified-epoch-ms: u64,
+    }
+
+    record dir-entry {
+        name: string,
+        stat: file-stat,
+    }
+
+    enum fs-error {
+        not-found,
+        already-exists,
+        is-directory,
+        not-directory,
+        not-empty,
+        permission-denied,
+        invalid-path,
+        read-only,
+        quota-exceeded,
+        cross-device,
+        io-error,
+    }
+}
+
+/// The sandbox filesystem. Relative paths resolve against the command's working directory.
+interface fs {
+    use types.{file-stat, dir-entry, fs-error};
+
+    stat: func(path: string) -> result<file-stat, fs-error>;
+    read-file: func(path: string) -> result<list<u8>, fs-error>;
+    write-file: func(path: string, data: list<u8>, append: bool) -> result<_, fs-error>;
+    remove: func(path: string, recursive: bool) -> result<_, fs-error>;
+    mkdir: func(path: string, recursive: bool) -> result<_, fs-error>;
+    list-dir: func(path: string) -> result<list<dir-entry>, fs-error>;
+    rename: func(src: string, dst: string) -> result<_, fs-error>;
+}
+
+/// Standard streams. (WASI stdin/stdout/stderr also work; do not mix both for one stream.)
+interface io {
+    /// Up to `max-bytes` of standard input; an empty list means end of input.
+    read-stdin: func(max-bytes: u32) -> list<u8>;
+    write-stdout: func(data: list<u8>);
+    write-stderr: func(data: list<u8>);
+}
+
+interface host {
+    /// Call an external tool this command was granted (e.g. `http_request`). JSON in, JSON out.
+    call-tool: func(name: string, input-json: string) -> result<string, string>;
+    /// Sandbox clock (may be frozen for deterministic runs).
+    now-ms: func() -> u64;
+}
+
+world command {
+    use types.{env-var};
+
+    import fs;
+    import io;
+    import host;
+
+    /// `args[0]` is the command name. Return the exit status.
+    export run: func(args: list<string>, env: list<env-var>, cwd: string) -> u8;
+}

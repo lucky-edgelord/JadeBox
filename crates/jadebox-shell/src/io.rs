@@ -82,6 +82,11 @@ impl Budget {
         self.check()
     }
 
+    /// The shared cancellation flag (for runtimes that poll it, e.g. WebAssembly epochs).
+    pub fn cancel_flag(&self) -> Arc<AtomicBool> {
+        self.cancel.clone()
+    }
+
     pub fn steps(&self) -> u64 {
         self.steps.load(Ordering::Relaxed)
     }

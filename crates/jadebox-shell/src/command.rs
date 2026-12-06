@@ -193,7 +193,7 @@ pub struct CommandContext<'a> {
     pub stderr: &'a mut dyn Write,
     pub fs: &'a FsView,
     pub budget: &'a Budget,
-    pub host: &'a dyn HostServices,
+    pub host: &'a Arc<dyn HostServices>,
     /// External tools this command may call through `call_tool`.
     pub allowed_tools: &'a [String],
 }

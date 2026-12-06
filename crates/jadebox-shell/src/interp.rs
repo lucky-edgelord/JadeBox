@@ -1010,7 +1010,7 @@ impl Shell {
                 stderr: &mut stderr,
                 fs: &view,
                 budget: &self.budget,
-                host: self.rt.host.as_ref(),
+                host: &self.rt.host,
                 allowed_tools: &e.tools,
             };
             let cmd = e.command.clone();

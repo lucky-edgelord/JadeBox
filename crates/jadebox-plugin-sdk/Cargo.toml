@@ -1,0 +1,11 @@
+[package]
+name = "jadebox-plugin-sdk"
+description = "Write JadeBox shell commands as WebAssembly components (target wasm32-wasip2)"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+wit-bindgen = "0.64"
+
+[workspace]

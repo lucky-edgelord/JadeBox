@@ -854,6 +854,23 @@ fn build_drive(
     }
 }
 
+/// Overrides a command's help text from the config.
+struct Described {
+    inner: Arc<dyn Command>,
+    summary: Option<String>,
+    usage: Option<String>,
+}
+
+impl Command for Described {
+    fn run(&self, ctx: &mut jadebox_shell::CommandContext<'_>) -> i32 {
+        self.inner.run(ctx)
+    }
+    fn help(&self) -> jadebox_shell::CommandHelp {
+        let h = self.inner.help();
+        jadebox_shell::CommandHelp { summary: self.summary.clone().unwrap_or(h.summary), usage: self.usage.clone().unwrap_or(h.usage) }
+    }
+}
+
 fn source_name(source: &str) -> String {
     let tail = source.rsplit([':', '/']).next().unwrap_or(source);
     tail.strip_suffix(".wasm").unwrap_or(tail).to_string()
@@ -863,11 +880,16 @@ pub(crate) fn resolve_commands(cfg: &Config, bindings: &Bindings, mounts: &Mount
     let mut reg = Registry::new();
     for spec in &cfg.shell.commands {
         let def = match spec {
-            CommandSpec::Source(s) => CommandDef { name: None, source: s.clone(), fs_read: None, fs_write: None, tools: vec![], memory_mb: None, fuel: None },
+            CommandSpec::Source(s) => CommandDef { name: None, source: s.clone(), fs_read: None, fs_write: None, tools: vec![], memory_mb: None, fuel: None, summary: None, usage: None },
             CommandSpec::Full(d) => d.clone(),
         };
         let (kind, rest) = def.source.split_once(':').ok_or_else(|| Error::Config(format!("command source `{}` needs a prefix like builtin:, pack:, host:, wasm:", def.source)))?;
         let mut add = |name: String, source: String, cmd: Arc<dyn Command>| {
+            let cmd: Arc<dyn Command> = if def.summary.is_some() || def.usage.is_some() {
+                Arc::new(Described { inner: cmd, summary: def.summary.clone(), usage: def.usage.clone() })
+            } else {
+                cmd
+            };
             let mut e = CommandEntry::new(&name, &source, cmd);
             e.fs_read = def.fs_read.clone().map(|v| v.iter().map(|p| normalize(p)).collect());
             e.fs_write = def.fs_write.clone().map(|v| v.iter().map(|p| normalize(p)).collect());
