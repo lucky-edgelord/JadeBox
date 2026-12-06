@@ -1,0 +1,4 @@
+[package]
+name = "jadebox-cli"
+version.workspace = true
+edition.workspace = true

@@ -1,0 +1,4 @@
+[package]
+name = "jadebox-commands"
+version.workspace = true
+edition.workspace = true

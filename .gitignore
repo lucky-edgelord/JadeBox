@@ -1,0 +1,10 @@
+/target
+**/target
+*.pyc
+__pycache__/
+*.so
+*.egg-info/
+.venv/
+node_modules/
+bindings/js/pkg/
+dist/

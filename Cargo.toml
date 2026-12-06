@@ -1,0 +1,36 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/jadebox-vfs",
+    "crates/jadebox-shell",
+    "crates/jadebox-commands",
+    "crates/jadebox-wasm",
+    "crates/jadebox",
+    "crates/jadebox-cli",
+]
+# Built separately: the guest SDK targets wasm32-wasip2, the bindings need maturin / wasm-pack.
+exclude = ["crates/jadebox-plugin-sdk", "examples/plugins", "bindings/python", "bindings/js"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/lucky-edgelord/JadeBox"
+rust-version = "1.80"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+thiserror = "2"
+similar = "2"
+schemars = "1"
+jadebox-vfs = { path = "crates/jadebox-vfs" }
+jadebox-shell = { path = "crates/jadebox-shell" }
+jadebox-commands = { path = "crates/jadebox-commands" }
+jadebox-wasm = { path = "crates/jadebox-wasm" }
+jadebox = { path = "crates/jadebox" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4

@@ -1,0 +1,4 @@
+[package]
+name = "jadebox"
+version.workspace = true
+edition.workspace = true

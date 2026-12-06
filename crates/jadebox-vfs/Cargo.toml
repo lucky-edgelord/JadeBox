@@ -1,0 +1,20 @@
+[package]
+name = "jadebox-vfs"
+description = "JadeBox virtual filesystem: mount table, RAM/JSON/host/overlay drives, quotas"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["host-fs"]
+# Capability-gated host directories. Native targets only.
+host-fs = ["dep:cap-std"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+base64 = { workspace = true }
+thiserror = { workspace = true }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+cap-std = { version = "3", optional = true }

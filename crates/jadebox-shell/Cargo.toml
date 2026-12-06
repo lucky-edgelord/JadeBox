@@ -1,0 +1,13 @@
+[package]
+name = "jadebox-shell"
+description = "JadeBox shell: POSIX/Bash-subset parser and interpreter with a pluggable command API"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+jadebox-vfs = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+regex-lite = "0.1"
