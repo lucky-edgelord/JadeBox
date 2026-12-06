@@ -141,3 +141,15 @@ def test_config_helpers():
     assert "grep" in mods["modules"] and "coreutils" in mods["packs"]
     st = make(resources={"memory_mb": 8}).status()
     assert st["resources"]["memory"]["limit"] == 8 * 1024 * 1024
+
+
+def test_wikipedia_provider_config_and_policy():
+    sb = jadebox.Sandbox({"tools": {
+        "web_search": {"enabled": True, "provider": {"name": "wikipedia", "language": "en", "user_agent": "Test/1.0 (test@example.com)"}},
+        "web_fetch": {"enabled": True, "provider": {"name": "wikipedia"}},
+    }})
+    assert sb.status()["tools"]["missing_handlers"] == []
+    assert sb.execute("web_fetch", {"url": "https://example.com/"})["error"]["code"] == "policy_denied"
+    # A host implementation always wins over the provider.
+    sb.set_tool("web_search", lambda i: {"results": [{"title": "stub", "url": "https://en.wikipedia.org/wiki/Stub", "snippet": ""}]})
+    assert sb.call("web_search", {"query": "x"})["results"][0]["title"] == "stub"

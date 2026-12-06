@@ -12,3 +12,4 @@ bindings/python/target/
 bindings/js/target/
 examples/plugins/*/target/
 crates/jadebox-plugin-sdk/target/
+bindings/web/target/

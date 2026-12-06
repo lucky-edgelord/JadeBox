@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>JadeBox browser smoke test</title>
+<pre id="out">running</pre>
+<script type="module">
+  import { Sandbox } from "../dist/jadebox.js";
+  const out = document.getElementById("out");
+  const checks = [];
+  const check = (name, cond) => checks.push(`${cond ? "PASS" : "FAIL"} ${name}`);
+  try {
+    const sb = await Sandbox.create({
+      resources: { cpus: 4, memory_mb: 32 },
+      tools: { web_search: { enabled: true, provider: { name: "wikipedia" } } },
+      shell: { cwd: "/w", commands: ["pack:all"] },
+    }, {
+      commands: { hello: (ctx) => `hello ${ctx.args.join(" ")}\n` },
+      httpGet: async (req) => ({ status: 200, body: JSON.stringify({ query: { search: [{ title: "Jade", snippet: "gem" }] } }) }),
+    });
+    const r = await sb.bash("seq 1 5 | sort -rn | head -2 | tr '\\n' ' '; hello browser");
+    check("pipeline + js command", r.stdout === "5 4 hello browser\n");
+    const d = await sb.bash("date +%Y");
+    check("clock from Date.now()", Number(d.stdout) >= 2025);
+    check("wikipedia provider", (await sb.webSearch("jade")).results[0].url === "https://en.wikipedia.org/wiki/Jade");
+    const st = sb.status();
+    check("status", st.resources.memory.limit === 32 * 1024 * 1024 && st.shell.cwd === "/w");
+    const f = sb.fork(); await f.write("/x", "1");
+    check("fork isolation", !(await sb.execute("read", { path: "/x" })).ok);
+  } catch (e) {
+    checks.push("FAIL exception " + (e?.stack ?? e));
+  }
+  out.textContent = checks.join("\n") + "\nDONE";
+</script>

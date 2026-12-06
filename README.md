@@ -1,8 +1,8 @@
 # JadeBox
 
-A configurable, capability-sandboxed shell and virtual filesystem for agent harnesses, written in Rust. Use it as a Rust library, a Python package (for agent training), a Node.js client, or a CLI / JSON-RPC server.
+A configurable, capability-sandboxed shell and virtual filesystem for agent harnesses, written in Rust. Use it as a Rust library, a Python package (for agent training), a browser/CDN package (WebAssembly), a Node.js client, or a CLI / JSON-RPC server.
 
-- **Tools, not syscalls.** A sandbox exposes `bash`, `read`, `write`, `edit` and `delete` (standard), `status` (always on), and `web_search`, `web_fetch` and `http_request` (opt-in, implemented by you, policed by JadeBox).
+- **Tools, not syscalls.** A sandbox exposes `bash`, `read`, `write`, `edit` and `delete` (standard), `status` (always on), and `web_search`, `web_fetch` and `http_request` (opt-in, policed by JadeBox, implemented by you or by the built-in **Wikipedia** provider).
 - **Starts empty.** The shell has no commands until the config installs them. Every command is a plugin module: bundled native modules, your own Rust/Python/JS functions, or WebAssembly components you write with the SDK.
 - **Container-style limits.** CPUs (parallel pipeline stages), memory, disk, inodes, file size, output size, plugin memory and fuel.
 - **One JSON file** defines everything, with a generated JSON Schema, so harnesses can be designed by tools.
@@ -71,7 +71,26 @@ env = sb.fork()                                               # parallel rollout
 snap = env.snapshot(); env.restore(snap); env.reset()
 ```
 
-### Node.js
+### Browser (CDN)
+
+```html
+<script type="module">
+  import { Sandbox } from "https://cdn.jsdelivr.net/gh/lucky-edgelord/JadeBox@<tag-or-commit>/bindings/web/dist/jadebox.js";
+  // after `npm publish`: https://cdn.jsdelivr.net/npm/jadebox-web@0.1.0/dist/jadebox.js
+  const sb = await Sandbox.create({
+    tools: { web_search: { enabled: true, provider: { name: "wikipedia" } },
+             web_fetch:  { enabled: true, provider: { name: "wikipedia" } } },
+    shell: { commands: ["pack:coreutils", "pack:text"] },
+  });
+  const { results } = await sb.webSearch("Ada Lovelace");
+  await sb.webFetch(results[0].url, { save_to: "/notes/ada.txt" });
+  console.log((await sb.bash("grep -c Babbage /notes/ada.txt")).stdout);
+</script>
+```
+
+Full guide: **[bindings/web/USAGE.md](bindings/web/USAGE.md)**. Playground: [`bindings/web/demo/index.html`](bindings/web/demo/index.html).
+
+### Node.js (CLI server client)
 
 ```js
 import { JadeBox } from "./bindings/js/jadebox.mjs";
@@ -117,6 +136,7 @@ More in [`examples/configs`](examples/configs); full reference in [docs/CONFIG.m
 | [docs/RPC.md](docs/RPC.md) | JSON-RPC protocol and host callbacks |
 | [wit/jadebox-plugin.wit](wit/jadebox-plugin.wit) | Plugin interface |
 | [bindings/python/README.md](bindings/python/README.md) | Python API |
+| [bindings/web/USAGE.md](bindings/web/USAGE.md) | Browser / CDN package: loading, config, Wikipedia provider, JS commands, LLM loops |
 
 ## Repository layout
 
@@ -130,7 +150,8 @@ crates/
   jadebox-cli/         `jadebox` binary
   jadebox-plugin-sdk/  guest SDK (wasm32-wasip2)
 bindings/python/       PyO3 package
-bindings/js/           Node.js client
+bindings/web/          browser/CDN package (wasm-bindgen); dist/ is committed for jsDelivr
+bindings/js/           Node.js client for `jadebox serve`
 examples/configs/      sample sandboxes
 examples/plugins/      sample WebAssembly plugin (wordfreq)
 schema/                generated config JSON Schema
@@ -146,6 +167,7 @@ cargo build -p jadebox --no-default-features --target wasm32-unknown-unknown   #
 cargo build -p jadebox-cli --features wasm
 (cd bindings/python && maturin develop && pytest tests)
 (cd bindings/js && JADEBOX_BIN=../../target/debug/jadebox node --test test.mjs)
+(cd bindings/web && ./build.sh && node --test test/node.test.mjs)    # needs wasm-bindgen-cli 0.2.130
 ```
 
 ## Status and limitations

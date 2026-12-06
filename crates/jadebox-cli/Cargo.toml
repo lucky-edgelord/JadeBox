@@ -10,8 +10,9 @@ name = "jadebox"
 path = "src/main.rs"
 
 [features]
-default = []
+default = ["wikipedia"]
 wasm = ["jadebox/wasm"]
+wikipedia = ["jadebox/wikipedia"]
 
 [dependencies]
 jadebox = { workspace = true }

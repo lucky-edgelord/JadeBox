@@ -44,7 +44,15 @@ fn check_url(url: &str, allowed: &[String], blocked: &[String]) -> ToolResult<()
 pub fn check_policy(tools: &Tools, tool: &str, input: &Value) -> ToolResult<()> {
     let url = || input.get("url").and_then(|v| v.as_str()).unwrap_or("");
     match tool {
-        "web_fetch" => check_url(url(), &tools.web_fetch.allowed_domains, &tools.web_fetch.blocked_domains),
+        "web_fetch" => {
+            if let Some(p @ crate::config::Provider::Wikipedia { .. }) = &tools.web_fetch.provider {
+                let host = url_host(url()).map_err(|m| ToolError::new("invalid_input", m))?;
+                if !domain_match(&host, "wikipedia.org") {
+                    return Err(ToolError::new("policy_denied", format!("web_fetch in this sandbox uses the {} provider and only fetches wikipedia.org pages", p.name())));
+                }
+            }
+            check_url(url(), &tools.web_fetch.allowed_domains, &tools.web_fetch.blocked_domains)
+        }
         "http_request" => {
             let p = &tools.http_request;
             let method = input.get("method").and_then(|v| v.as_str()).unwrap_or("GET").to_uppercase();

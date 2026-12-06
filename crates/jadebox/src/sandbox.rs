@@ -24,6 +24,11 @@ const MIB: u64 = 1024 * 1024;
 /// Receives the validated tool input as JSON and returns the tool output as JSON.
 pub trait ToolHandler: Send + Sync {
     fn call(&self, input: Value) -> Result<Value, String>;
+
+    /// Like `call`, but may return a specific error code (default: `handler_error`).
+    fn call_tool(&self, input: Value) -> ToolResult<Value> {
+        self.call(input).map_err(|m| ToolError::new("handler_error", m))
+    }
 }
 
 impl<F: Fn(Value) -> Result<Value, String> + Send + Sync> ToolHandler for F {
@@ -194,7 +199,7 @@ impl Sandbox {
         if bindings.loader.is_none() {
             bindings.loader = Some(Arc::new(crate::wasm_loader::WasmtimeLoader::new().map_err(Error::Build)?));
         }
-        let _ = &mut bindings;
+        crate::providers::install(&config, &mut bindings);
         config.validate()?;
         let cancel = Arc::new(AtomicBool::new(false));
         let handlers = Arc::new(RwLock::new(bindings.handlers.clone()));
@@ -214,6 +219,8 @@ impl Sandbox {
     }
 
     fn from_snapshot_with(bindings: Bindings, snap: &SandboxSnapshot, detach: bool) -> Result<Sandbox, Error> {
+        let mut bindings = bindings;
+        crate::providers::install(&snap.config, &mut bindings);
         let cancel = Arc::new(AtomicBool::new(false));
         let handlers = Arc::new(RwLock::new(bindings.handlers.clone()));
         let inner = build_inner(&snap.config, &bindings, &handlers, cancel.clone(), Some(snap), detach, &[])?;
@@ -381,25 +388,131 @@ impl Sandbox {
                 let i: StatusInput = parse(input)?;
                 out(Ok(self.status_with(i.recent.unwrap_or(true))))
             }
-            "web_search" => out(self.web_search(parse(input)?)),
-            "web_fetch" => out(self.web_fetch(parse(input)?)),
-            "http_request" => out(self.http_request(parse(input)?)),
-            custom => self.track(custom, custom.to_string(), || {
-                let cfg = self.lock().config.tools.clone();
-                enabled(&cfg, custom)?;
-                let h = self.handler(custom)?;
-                h.call(input).map_err(|m| ToolError::new("handler_error", m))
-            }),
+            "web_search" | "web_fetch" | "http_request" => self.host_call_sync(tool, input),
+            custom => self.host_call_sync(custom, input),
         }
     }
 
     fn handler(&self, name: &str) -> ToolResult<Arc<dyn ToolHandler>> {
-        self.handlers
-            .read()
-            .unwrap()
-            .get(name)
-            .cloned()
-            .ok_or_else(|| ToolError::new("not_implemented", format!("tool `{}` is enabled but the host has not registered an implementation", name)))
+        if let Some(h) = self.handlers.read().unwrap().get(name).cloned() {
+            return Ok(h);
+        }
+        let cfg = self.lock().config.clone();
+        Err(match crate::providers::provider_for(&cfg, name) {
+            Some(p) => ToolError::new(
+                "not_implemented",
+                format!("tool `{}` uses the {} provider, which this build cannot run natively (enable the `{}` feature, or use the browser package)", name, p.name(), p.name()),
+            ),
+            None => ToolError::new("not_implemented", format!("tool `{}` is enabled but the host has not registered an implementation", name)),
+        })
+    }
+
+    // ---- split flow for hosts whose tool implementations are asynchronous (e.g. the browser) ----
+
+    /// True for tools whose implementation lives outside the sandbox (web tools and custom tools).
+    pub fn is_host_tool(&self, tool: &str) -> bool {
+        matches!(tool, "web_search" | "web_fetch" | "http_request") || self.lock().config.tools.custom.contains_key(tool)
+    }
+
+    /// Validate a host-tool call (enabled, input shape, policy) and return the normalized input
+    /// to hand to the implementation. Failures are recorded in telemetry.
+    pub fn host_call_prepare(&self, tool: &str, input: Value) -> ToolResult<Value> {
+        let r = self.prepare_inner(tool, input);
+        if let Err(e) = &r {
+            let now = self.lock().clock.now_ms();
+            self.telemetry.end(tool, Some(e.code.clone()), 0, now, String::new());
+        }
+        r
+    }
+
+    fn prepare_inner(&self, tool: &str, input: Value) -> ToolResult<Value> {
+        let cfg = self.lock().config.clone();
+        enabled(&cfg.tools, tool)?;
+        let input = if input.is_null() { Value::Object(Default::default()) } else { input };
+        fn typed<T: serde::de::DeserializeOwned + Serialize>(v: Value) -> ToolResult<T> {
+            serde_json::from_value(v).map_err(|e| ToolError::new("invalid_input", e.to_string()))
+        }
+        let normalized = match tool {
+            "web_search" => {
+                let mut i: WebSearchInput = typed(input)?;
+                let cap = cfg.tools.web_search.max_results;
+                i.max_results = Some(i.max_results.unwrap_or(cap).min(cap));
+                serde_json::to_value(i).unwrap()
+            }
+            "web_fetch" => serde_json::to_value(typed::<WebFetchInput>(input)?).unwrap(),
+            "http_request" => {
+                let mut i: HttpRequestInput = typed(input)?;
+                i.method = i.method.to_uppercase();
+                serde_json::to_value(i).unwrap()
+            }
+            _ => input,
+        };
+        crate::web::check_policy(&cfg.tools, tool, &normalized)?;
+        Ok(normalized)
+    }
+
+    /// For a tool backed by a built-in provider: the HTTP GET the host should perform.
+    pub fn provider_request(&self, tool: &str, prepared_input: &Value) -> ToolResult<Option<crate::providers::ProviderRequest>> {
+        let cfg = self.lock().config.clone();
+        match crate::providers::provider_for(&cfg, tool) {
+            Some(p) => crate::providers::provider_request(p, tool, prepared_input).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// For a tool backed by a built-in provider: turn the HTTP response into the raw tool output.
+    pub fn provider_response(&self, tool: &str, prepared_input: &Value, status: u16, body: &str) -> ToolResult<Value> {
+        let cfg = self.lock().config.clone();
+        let p = crate::providers::provider_for(&cfg, tool).ok_or_else(|| ToolError::new("invalid_input", format!("`{}` has no provider", tool)))?;
+        crate::providers::provider_response(p, tool, prepared_input, status, body)
+    }
+
+    /// Finish a host-tool call: validate the implementation's raw output, apply size limits and
+    /// `save_to`, and record telemetry. Pass the implementation's error if it failed
+    /// (use code `handler_error` for arbitrary failures).
+    pub fn host_call_finish(&self, tool: &str, prepared_input: &Value, raw: ToolResult<Value>, duration_ms: u64) -> ToolResult<Value> {
+        let summary = prepared_input.get("query").or_else(|| prepared_input.get("url")).and_then(|v| v.as_str()).unwrap_or(tool).to_string();
+        let r = raw.and_then(|raw| self.finish_inner(tool, prepared_input, raw));
+        let now = self.lock().clock.now_ms();
+        self.telemetry.end(tool, r.as_ref().err().map(|e| e.code.clone()), duration_ms, now, summary);
+        r
+    }
+
+    fn finish_inner(&self, tool: &str, input: &Value, raw: Value) -> ToolResult<Value> {
+        let cfg = self.lock().config.clone();
+        fn shape<T: serde::de::DeserializeOwned>(tool: &str, v: Value) -> ToolResult<T> {
+            serde_json::from_value(v).map_err(|e| ToolError::new("handler_error", format!("implementation returned an invalid `{}` result: {}", tool, e)))
+        }
+        let save_to: Option<String> = input.get("save_to").and_then(|v| v.as_str()).map(|s| s.to_string());
+        match tool {
+            "web_search" => {
+                let mut out: WebSearchOutput = shape(tool, raw)?;
+                let n = input.get("max_results").and_then(|v| v.as_u64()).unwrap_or(cfg.tools.web_search.max_results as u64) as usize;
+                out.results.truncate(n);
+                Ok(serde_json::to_value(out).unwrap())
+            }
+            "web_fetch" => {
+                let mut out: WebFetchOutput = shape(tool, raw)?;
+                let max = cfg.tools.web_fetch.max_response_bytes as usize;
+                if out.content.len() > max {
+                    out.content = crate::web::truncate_utf8(&out.content, max);
+                    out.truncated = true;
+                }
+                self.save_to(&save_to, out.content.as_bytes())?;
+                Ok(serde_json::to_value(out).unwrap())
+            }
+            "http_request" => {
+                let mut out: HttpRequestOutput = shape(tool, raw)?;
+                let max = cfg.tools.http_request.max_response_bytes as usize;
+                if out.body.len() > max {
+                    out.body = crate::web::truncate_utf8(&out.body, max);
+                    out.truncated = true;
+                }
+                self.save_to(&save_to, out.body.as_bytes())?;
+                Ok(serde_json::to_value(out).unwrap())
+            }
+            _ => Ok(raw),
+        }
     }
 
     fn track<T>(&self, tool: &str, summary: String, f: impl FnOnce() -> ToolResult<T>) -> ToolResult<T> {
@@ -621,15 +734,6 @@ impl Sandbox {
         v
     }
 
-    fn net_call<O: serde::de::DeserializeOwned + Serialize>(&self, tool: &str, input: Value) -> ToolResult<O> {
-        let tools = self.lock().config.tools.clone();
-        enabled(&tools, tool)?;
-        crate::web::check_policy(&tools, tool, &input)?;
-        let h = self.handler(tool)?;
-        let raw = h.call(input).map_err(|m| ToolError::new("handler_error", m))?;
-        serde_json::from_value(raw).map_err(|e| ToolError::new("handler_error", format!("handler returned an invalid `{}` result: {}", tool, e)))
-    }
-
     fn save_to(&self, path: &Option<String>, data: &[u8]) -> ToolResult<()> {
         if let Some(p) = path {
             let inner = self.lock();
@@ -642,46 +746,45 @@ impl Sandbox {
         Ok(())
     }
 
-    /// Web search via the host implementation.
-    pub fn web_search(&self, input: WebSearchInput) -> ToolResult<WebSearchOutput> {
-        self.track("web_search", input.query.clone(), || {
-            let cap = self.lock().config.tools.web_search.max_results;
-            let mut i = input.clone();
-            i.max_results = Some(i.max_results.unwrap_or(cap).min(cap));
-            let mut out: WebSearchOutput = self.net_call("web_search", serde_json::to_value(&i).unwrap())?;
-            out.results.truncate(i.max_results.unwrap() as usize);
-            Ok(out)
-        })
+    /// Run a host tool synchronously through its registered implementation.
+    fn host_call_sync(&self, tool: &str, input: Value) -> ToolResult<Value> {
+        let start = jadebox_shell::io::monotonic_ms();
+        let prepared = self.host_call_prepare(tool, input)?;
+        let h = match self.handler(tool) {
+            Ok(h) => h,
+            Err(e) => {
+                let now = self.lock().clock.now_ms();
+                self.telemetry.end(tool, Some(e.code.clone()), 0, now, String::new());
+                return Err(e);
+            }
+        };
+        self.telemetry.begin(tool);
+        let raw = h.call_tool(prepared.clone());
+        let ms = match (start, jadebox_shell::io::monotonic_ms()) {
+            (Some(a), Some(b)) => b.saturating_sub(a),
+            _ => 0,
+        };
+        self.host_call_finish(tool, &prepared, raw, ms)
     }
 
-    /// Fetch a URL via the host implementation.
+    fn typed_host_call<I: Serialize, O: serde::de::DeserializeOwned>(&self, tool: &str, input: I) -> ToolResult<O> {
+        let v = self.host_call_sync(tool, serde_json::to_value(input).unwrap())?;
+        serde_json::from_value(v).map_err(|e| ToolError::new("handler_error", e.to_string()))
+    }
+
+    /// Web search via the host implementation or built-in provider.
+    pub fn web_search(&self, input: WebSearchInput) -> ToolResult<WebSearchOutput> {
+        self.typed_host_call("web_search", input)
+    }
+
+    /// Fetch a URL via the host implementation or built-in provider.
     pub fn web_fetch(&self, input: WebFetchInput) -> ToolResult<WebFetchOutput> {
-        self.track("web_fetch", input.url.clone(), || {
-            let max = self.lock().config.tools.web_fetch.max_response_bytes as usize;
-            let mut out: WebFetchOutput = self.net_call("web_fetch", serde_json::to_value(&input).unwrap())?;
-            if out.content.len() > max {
-                out.content = crate::web::truncate_utf8(&out.content, max);
-                out.truncated = true;
-            }
-            self.save_to(&input.save_to, out.content.as_bytes())?;
-            Ok(out)
-        })
+        self.typed_host_call("web_fetch", input)
     }
 
     /// HTTP request via the host implementation.
     pub fn http_request(&self, input: HttpRequestInput) -> ToolResult<HttpRequestOutput> {
-        self.track("http_request", format!("{} {}", input.method, input.url), || {
-            let max = self.lock().config.tools.http_request.max_response_bytes as usize;
-            let mut i = input.clone();
-            i.method = i.method.to_uppercase();
-            let mut out: HttpRequestOutput = self.net_call("http_request", serde_json::to_value(&i).unwrap())?;
-            if out.body.len() > max {
-                out.body = crate::web::truncate_utf8(&out.body, max);
-                out.truncated = true;
-            }
-            self.save_to(&input.save_to, out.body.as_bytes())?;
-            Ok(out)
-        })
+        self.typed_host_call("http_request", input)
     }
 }
 
@@ -703,6 +806,7 @@ fn quota(pool: &Arc<Pool>, inodes: &Arc<Pool>, size_mb: Option<u64>, res: &Resou
     Quota { bytes: Some(pool.clone()), inodes: Some(inodes.clone()), drive_limit: size_mb.map(|m| m * MIB), max_file_size: res.max_file_size_mb.map(|m| m * MIB) }
 }
 
+#[cfg_attr(target_family = "wasm", allow(dead_code))]
 fn host_path(cfg: &Config, p: &str) -> std::path::PathBuf {
     let pb = std::path::PathBuf::from(p);
     match (&cfg.base_dir, pb.is_absolute()) {
@@ -739,6 +843,7 @@ fn seed(fs: &dyn Vfs, files: &BTreeMap<String, SeedFile>) -> Result<(), Error> {
     Ok(())
 }
 
+#[cfg_attr(target_family = "wasm", allow(dead_code))]
 struct NoSink;
 impl SnapshotSink for NoSink {
     fn save(&self, _: &str) -> Result<(), String> {
@@ -758,6 +863,7 @@ fn build_drive(
     detach: bool,
 ) -> Result<(Arc<dyn Vfs>, &'static str), Error> {
     let res = &cfg.resources;
+    let _ = detach;
     match drive {
         DriveSpec::Ram => {
             let fs = MemFs::new(quota(&pools.memory, &pools.inodes, size_mb, res), clock.clone());

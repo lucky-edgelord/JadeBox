@@ -267,6 +267,9 @@ pub struct WebSearchPolicy {
     /// Upper bound on `max_results` requested by the caller.
     #[serde(default = "ten")]
     pub max_results: u32,
+    /// Use a built-in implementation instead of a host-provided one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<Provider>,
 }
 
 fn ten() -> u32 {
@@ -275,7 +278,7 @@ fn ten() -> u32 {
 
 impl Default for WebSearchPolicy {
     fn default() -> Self {
-        WebSearchPolicy { enabled: false, max_results: 10 }
+        WebSearchPolicy { enabled: false, max_results: 10, provider: None }
     }
 }
 
@@ -294,6 +297,38 @@ pub struct NetPolicy {
     /// Response bodies are truncated beyond this many bytes.
     #[serde(default = "default_net_bytes")]
     pub max_response_bytes: u64,
+    /// Use a built-in implementation instead of a host-provided one (`web_fetch` only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<Provider>,
+}
+
+/// A built-in implementation of a web tool. JadeBox still applies the tool's policy.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(tag = "name", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Provider {
+    /// Wikipedia: `web_search` searches articles, `web_fetch` returns an article as plain text.
+    /// `web_fetch` then only accepts `*.wikipedia.org` URLs.
+    Wikipedia {
+        /// Wikipedia language edition, e.g. `en`, `de`, `ja`.
+        #[serde(default = "default_lang")]
+        language: String,
+        /// Identify your harness, per the Wikimedia User-Agent policy: a name plus a URL or email,
+        /// e.g. `"MyHarness/1.0 (https://example.com; ops@example.com)"`. Browsers send it as `Api-User-Agent`.
+        #[serde(default)]
+        user_agent: Option<String>,
+    },
+}
+
+fn default_lang() -> String {
+    "en".into()
+}
+
+impl Provider {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Provider::Wikipedia { .. } => "wikipedia",
+        }
+    }
 }
 
 fn default_net_bytes() -> u64 {
@@ -302,7 +337,7 @@ fn default_net_bytes() -> u64 {
 
 impl Default for NetPolicy {
     fn default() -> Self {
-        NetPolicy { enabled: false, allowed_domains: vec![], blocked_domains: vec![], max_response_bytes: 1 << 20 }
+        NetPolicy { enabled: false, allowed_domains: vec![], blocked_domains: vec![], max_response_bytes: 1 << 20, provider: None }
     }
 }
 
@@ -332,6 +367,7 @@ impl HttpPolicy {
             allowed_domains: self.allowed_domains.clone(),
             blocked_domains: self.blocked_domains.clone(),
             max_response_bytes: self.max_response_bytes,
+            provider: None,
         }
     }
 }

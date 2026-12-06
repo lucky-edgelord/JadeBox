@@ -460,9 +460,52 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Provider"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Use a built-in implementation instead of a host-provided one (`web_fetch` only)."
         }
       },
       "type": "object"
+    },
+    "Provider": {
+      "description": "A built-in implementation of a web tool. JadeBox still applies the tool's policy.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Wikipedia: `web_search` searches articles, `web_fetch` returns an article as plain text.\n`web_fetch` then only accepts `*.wikipedia.org` URLs.",
+          "properties": {
+            "language": {
+              "default": "en",
+              "description": "Wikipedia language edition, e.g. `en`, `de`, `ja`.",
+              "type": "string"
+            },
+            "name": {
+              "const": "wikipedia",
+              "type": "string"
+            },
+            "user_agent": {
+              "default": null,
+              "description": "Identify your harness, per the Wikimedia User-Agent policy: a name plus a URL or email,\ne.g. `\"MyHarness/1.0 (https://example.com; ops@example.com)\"`. Browsers send it as `Api-User-Agent`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Resources": {
       "additionalProperties": false,
@@ -735,6 +778,17 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Provider"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Use a built-in implementation instead of a host-provided one."
         }
       },
       "type": "object"

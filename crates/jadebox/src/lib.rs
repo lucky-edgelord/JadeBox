@@ -16,6 +16,7 @@
 //! ```
 
 pub mod config;
+pub mod providers;
 mod sandbox;
 pub mod telemetry;
 pub mod tools;

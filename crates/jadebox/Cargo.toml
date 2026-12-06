@@ -10,6 +10,8 @@ default = ["host-fs"]
 host-fs = ["jadebox-vfs/host-fs"]
 # Load user-written WebAssembly component plugins (wasmtime). Native targets only.
 wasm = ["dep:jadebox-wasm"]
+# Built-in Wikipedia provider for web_search / web_fetch (native HTTP client).
+wikipedia = ["dep:ureq"]
 
 [dependencies]
 jadebox-vfs = { workspace = true }
@@ -22,3 +24,6 @@ thiserror = { workspace = true }
 schemars = { workspace = true }
 similar = { workspace = true }
 base64 = { workspace = true }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+ureq = { version = "3", optional = true }

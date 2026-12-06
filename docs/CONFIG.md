@@ -117,6 +117,31 @@ Policy fields for `web_fetch` and `http_request`:
 
 An enabled tool with no registered implementation returns `not_implemented` and is listed in `status.tools.missing_handlers`.
 
+### Built-in providers
+
+Instead of writing an implementation, `web_search` and `web_fetch` can use a built-in provider:
+
+```json
+"tools": {
+  "web_search": {"enabled": true, "max_results": 5,
+                 "provider": {"name": "wikipedia", "language": "en", "user_agent": "MyHarness/1.0 (https://example.com; ops@example.com)"}},
+  "web_fetch":  {"enabled": true, "max_response_bytes": 200000,
+                 "provider": {"name": "wikipedia", "language": "en", "user_agent": "MyHarness/1.0 (https://example.com; ops@example.com)"}}
+}
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `name` | — | `wikipedia` (the only provider so far) |
+| `language` | `en` | Wikipedia edition for searches (`de`, `ja`, ...). Fetches use the language in the URL. |
+| `user_agent` | `JadeBox/<version> (repo URL)` | How your harness identifies itself. Wikimedia requires a name plus a URL or email; set your own. |
+
+- `web_search` returns article titles, URLs and plain-text snippets.
+- `web_fetch` returns a Wikipedia article as plain text (`Title\n\n...` with `== Section ==` headings) and refuses every non-`wikipedia.org` URL.
+- Throttling by Wikipedia returns error code `rate_limited`.
+- A host implementation, if registered, takes precedence over the provider.
+- Native builds (CLI, Python, the Rust `wikipedia` feature) make the requests themselves and cache successful responses in-process. The browser package uses `fetch` (sending `Api-User-Agent`) or your own `httpGet`.
+
 ## `shell`
 
 | Field | Default | Meaning |

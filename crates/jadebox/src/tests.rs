@@ -238,3 +238,32 @@ fn custom_tools() {
     assert!(s.tool_specs().iter().any(|t| t.name == "lookup" && t.description == "find a part"));
     let _ = Arc::new(());
 }
+
+#[test]
+fn wikipedia_provider_split_flow() {
+    let s = sb(json!({"tools": {
+        "web_search": {"enabled": true, "max_results": 2, "provider": {"name": "wikipedia", "language": "en"}},
+        "web_fetch": {"enabled": true, "max_response_bytes": 40, "provider": {"name": "wikipedia"}}
+    }}));
+    // Policy is enforced before any network access.
+    assert_eq!(s.call("web_fetch", json!({"url": "https://example.com/x"})).unwrap_err().code, "policy_denied");
+    // Browser-style split flow with a recorded response.
+    let input = s.host_call_prepare("web_search", json!({"query": "jade", "max_results": 9})).unwrap();
+    assert_eq!(input["max_results"], 2);
+    let req = s.provider_request("web_search", &input).unwrap().unwrap();
+    assert!(req.url.contains("srsearch=jade&srlimit=2"));
+    let body = r#"{"query":{"search":[{"title":"Jade","snippet":"a <b>gem</b>"},{"title":"Jade Emperor","snippet":""},{"title":"Extra","snippet":""}]}}"#;
+    let raw = s.provider_response("web_search", &input, 200, body);
+    let out = s.host_call_finish("web_search", &input, raw, 5).unwrap();
+    assert_eq!(out["results"].as_array().unwrap().len(), 2);
+    assert_eq!(out["results"][0]["url"], "https://en.wikipedia.org/wiki/Jade");
+    let input = s.host_call_prepare("web_fetch", json!({"url": "https://en.wikipedia.org/wiki/Jade", "save_to": "/notes/jade.txt"})).unwrap();
+    let page = r#"{"query":{"pages":[{"title":"Jade","extract":"Jade is an umbrella term for two different types of decorative rocks.","fullurl":"https://en.wikipedia.org/wiki/Jade"}]}}"#;
+    let raw = s.provider_response("web_fetch", &input, 200, page);
+    let out = s.host_call_finish("web_fetch", &input, raw, 5).unwrap();
+    assert_eq!(out["truncated"], true);
+    assert_eq!(s.read(ReadInput { path: "/notes/jade.txt".into(), offset: None, limit: None, line_numbers: false }).unwrap().content.len(), 40);
+    let st = s.status();
+    assert_eq!(st.tools.stats["web_search"].calls, 1);
+    assert_eq!(st.tools.stats["web_fetch"].errors, 1);
+}

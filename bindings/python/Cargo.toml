@@ -10,7 +10,9 @@ name = "_jadebox"
 crate-type = ["cdylib"]
 
 [features]
-default = []
+default = ["wikipedia"]
+# Built-in Wikipedia provider for web_search / web_fetch.
+wikipedia = ["jadebox/wikipedia"]
 # Enable WebAssembly component plugins (pulls in wasmtime).
 wasm = ["jadebox/wasm"]
 

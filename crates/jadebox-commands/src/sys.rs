@@ -122,5 +122,7 @@ pub fn sleep(ctx: &mut CommandContext<'_>) -> i32 {
             std::thread::sleep(std::time::Duration::from_millis(20).min(end.saturating_duration_since(std::time::Instant::now())));
         }
     }
+    #[cfg(all(target_family = "wasm", target_os = "unknown"))]
+    let _ = total;
     0
 }

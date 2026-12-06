@@ -256,7 +256,13 @@ fn serve(cfg: Config, _path: Option<String>) -> Result<u8, String> {
     // Every host-implemented piece is forwarded to the client.
     let mut bindings = Bindings::default();
     let mut host_tools: Vec<String> = Vec::new();
-    for (name, on) in [("web_search", cfg.tools.web_search.enabled), ("web_fetch", cfg.tools.web_fetch.enabled), ("http_request", cfg.tools.http_request.enabled)] {
+    // Tools with a built-in provider run in the server; the rest are forwarded to the client.
+    let provided = |p: bool| p && cfg!(feature = "wikipedia");
+    for (name, on) in [
+        ("web_search", cfg.tools.web_search.enabled && !provided(cfg.tools.web_search.provider.is_some())),
+        ("web_fetch", cfg.tools.web_fetch.enabled && !provided(cfg.tools.web_fetch.provider.is_some())),
+        ("http_request", cfg.tools.http_request.enabled),
+    ] {
         if on {
             host_tools.push(name.into());
         }

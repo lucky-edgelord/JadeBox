@@ -34,6 +34,7 @@ This document is the revised version of the original draft. The section [Changes
 | `jadebox-cli` | `jadebox` binary: `run`, `repl`, `serve` (JSON-RPC), `tools`, `status`, `check`, `schema` |
 | `jadebox-plugin-sdk` | Guest SDK for writing plugins in Rust (`wasm32-wasip2`) |
 | `bindings/python` | PyO3 package `jadebox` |
+| `bindings/web` | Browser/CDN package: wasm-bindgen build of the core plus an async JS API (`jadebox-web`) |
 | `bindings/js` | Node.js client over JSON-RPC |
 
 Dependency direction: `vfs ← shell ← commands ← jadebox ← cli/bindings`; `wasm` depends on `shell` and plugs into `jadebox` through the `PluginLoader` trait (feature `wasm`).
@@ -125,9 +126,11 @@ Tools are the external surface of a sandbox. Every tool takes a JSON object and 
 
 `edit` semantics: `old_string` must occur exactly once (`no_match` / `ambiguous_match` otherwise) unless `replace_all` is set. An empty `old_string` creates a missing file. The file is untouched on error.
 
+**Providers.** `web_search` and `web_fetch` can name a built-in `provider` instead of a host implementation. The `wikipedia` provider searches with the MediaWiki search API and returns articles as plain text extracts; with it, `web_fetch` only accepts `*.wikipedia.org` URLs. URL building and response parsing live in one target-independent module (`jadebox::providers`). Native builds perform the GET themselves (feature `wikipedia`, ureq, in-process cache). The browser package asks the sandbox for the request, performs it with `fetch`, and hands the body back. Hosts with asynchronous implementations use the same split flow: `host_call_prepare` → implementation → `host_call_finish`.
+
 Network policy is enforced by JadeBox before the host handler runs: scheme must be http/https, `allowed_domains` (suffix match, empty = any), `blocked_domains`, `allowed_methods`, and `max_response_bytes` (truncation, flagged). `save_to` writes through the VFS and its quotas.
 
-Error codes include: `invalid_input`, `unknown_tool`, `tool_disabled`, `not_implemented`, `policy_denied`, `handler_error`, `no_match`, `ambiguous_match`, `binary_file`, plus every `VfsError` code.
+Error codes include: `invalid_input`, `unknown_tool`, `tool_disabled`, `not_implemented`, `policy_denied`, `handler_error`, `rate_limited`, `upstream_error`, `no_match`, `ambiguous_match`, `binary_file`, plus every `VfsError` code.
 
 ## 5. Shell language
 
@@ -264,11 +267,12 @@ One JSON document with these sections: `resources`, `determinism`, `filesystem`,
 
 ## 10. Roadmap
 
-Done: VFS and snapshots; shell language; command modules; tool API with policies; telemetry; snapshot/fork/reset; CLI and JSON-RPC server; Python bindings; Node client; WebAssembly plugins and SDK.
+Done: VFS and snapshots; shell language; command modules; tool API with policies; telemetry; snapshot/fork/reset; CLI and JSON-RPC server; Python bindings; Node client; WebAssembly plugins and SDK; browser/CDN package; Wikipedia provider.
 
 Next:
 - Execution budgets (wall-clock timeouts, step limits). Deliberately removed for now and to be designed separately; cancellation is in place.
-- Browser package (`wasm-bindgen`) with an OPFS-backed drive from a Web Worker.
+- An OPFS-backed drive for the browser package (from a Web Worker).
+- More providers (other search backends) and authenticated Wikimedia access.
 - More modules (`jq`, `xargs`, `tar`, `awk` subset) and bash arrays.
 - Streaming stdout for long-running commands.
 

@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JadeBox playground</title>
+<style>
+  :root {
+    --bg: #0f1412; --panel: #161d1a; --line: #26312c; --text: #dfe8e3; --muted: #8fa39a;
+    --jade: #3fbf8a; --jade-dim: #1f5c43; --err: #ff8a80; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, sans-serif; }
+  header { display: flex; align-items: baseline; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 18px; letter-spacing: .02em; }
+  header h1 span { color: var(--jade); }
+  header p { margin: 0; color: var(--muted); font-size: 13px; }
+  main { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; padding: 14px 20px; height: calc(100vh - 56px); }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; height: auto; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; min-height: 0; }
+  section h2 { margin: 0; padding: 8px 12px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+  #term { flex: 1; overflow: auto; padding: 10px 12px; font: 13px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; min-height: 300px; }
+  .prompt { color: var(--jade); }
+  .err { color: var(--err); }
+  .meta { color: var(--muted); }
+  form.cmd { display: flex; border-top: 1px solid var(--line); }
+  form.cmd span { padding: 9px 0 9px 12px; color: var(--jade); font: 13px var(--mono); }
+  form.cmd input { flex: 1; background: transparent; border: 0; color: var(--text); padding: 9px 10px; font: 13px var(--mono); outline: none; }
+  .side { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 14px; min-height: 0; }
+  textarea { flex: 1; background: transparent; color: var(--text); border: 0; padding: 10px 12px; font: 12px/1.45 var(--mono); resize: none; outline: none; min-height: 220px; }
+  .row { display: flex; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); flex-wrap: wrap; align-items: center; }
+  button, select { background: var(--jade-dim); color: var(--text); border: 1px solid var(--jade); border-radius: 6px; padding: 5px 10px; font: 13px system-ui; cursor: pointer; }
+  select { background: var(--panel); border-color: var(--line); }
+  button.ghost { background: transparent; border-color: var(--line); }
+  .wiki { display: flex; gap: 8px; padding: 10px 12px; }
+  .wiki input { flex: 1; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--text); padding: 6px 8px; }
+  #results { padding: 0 12px 10px; overflow: auto; font-size: 13px; }
+  #results a { color: var(--jade); text-decoration: none; }
+  #results div { padding: 6px 0; border-bottom: 1px solid var(--line); }
+  #results small { color: var(--muted); display: block; }
+  #status { font: 12px var(--mono); color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1><span>◆</span> JadeBox playground</h1>
+  <p>A sandboxed shell, virtual filesystem and agent tools running entirely in your browser (WebAssembly).</p>
+</header>
+<main>
+  <section>
+    <h2>Shell <span id="status">loading…</span></h2>
+    <div id="term"></div>
+    <form class="cmd" id="cmdform"><span id="cwd">/$</span><input id="cmd" autocomplete="off" spellcheck="false" placeholder="help, ls -l, grep -rn TODO ., wiki Ada Lovelace" autofocus></form>
+  </section>
+  <div class="side">
+    <section>
+      <h2>Wikipedia (web_search → web_fetch)</h2>
+      <form class="wiki" id="wikiform"><input id="q" placeholder="Search Wikipedia…"><button>Search</button></form>
+      <div id="results"></div>
+    </section>
+    <section>
+      <h2>Config <select id="preset"></select></h2>
+      <textarea id="config" spellcheck="false"></textarea>
+      <div class="row">
+        <button id="apply">Rebuild sandbox</button>
+        <button class="ghost" id="snap">Download snapshot</button>
+        <button class="ghost" id="showstatus">Status</button>
+      </div>
+    </section>
+  </div>
+</main>
+<script type="module">
+  import { Sandbox } from "../dist/jadebox.js";
+
+  const USER_AGENT = "JadeBoxPlayground/0.1 (https://github.com/lucky-edgelord/JadeBox)";
+  const wiki = { name: "wikipedia", language: "en", user_agent: USER_AGENT };
+  const presets = {
+    "Coding workspace": {
+      name: "playground",
+      resources: { memory_mb: 64, max_inodes: 20000 },
+      filesystem: { mounts: [{ path: "/", type: "ram", files: {
+        "home/README.md": "# Welcome to JadeBox\n\nTry: ls -R, grep -rn TODO ., sed -i 's/TODO/DONE/' src/app.py, wiki Rust\n",
+        "home/src/app.py": "def main():\n    # TODO: greet the user\n    print('hello')\n",
+        "home/data/scores.csv": "name,score\nada,92\nlinus,85\ngrace,97\n",
+      } }] },
+      tools: { web_search: { enabled: true, max_results: 6, provider: wiki }, web_fetch: { enabled: true, max_response_bytes: 300000, provider: wiki } },
+      shell: { cwd: "/home", env: { HOME: "/home", USER: "you" }, commands: ["pack:coreutils", "pack:text", "host:wiki"] },
+    },
+    "Minimal (empty shell)": { shell: { commands: [] } },
+    "Read-only auditor": {
+      tools: { write: false, edit: false, delete: false },
+      filesystem: { mounts: [{ path: "/", type: "ram", read_only: true, files: { "etc/policy.txt": "no writes allowed here\n" } }] },
+      shell: { cwd: "/etc", commands: ["pack:readonly"], disable_intrinsics: ["eval"] },
+    },
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const term = $("term");
+  let sb;
+  const history = [];
+  let hpos = 0;
+
+  function print(text, cls) {
+    const span = document.createElement("span");
+    if (cls) span.className = cls;
+    span.textContent = text;
+    term.append(span);
+    term.scrollTop = term.scrollHeight;
+  }
+
+  // `wiki TERM` — a JavaScript shell command that reads a saved article from the VFS.
+  const commands = {
+    wiki: {
+      summary: "show a saved Wikipedia article: wiki TITLE (search with the panel or `wiki` in the shell)",
+      run: (ctx) => {
+        const path = `/wiki/${ctx.args.join("_")}.txt`;
+        if (!ctx.args.length) return { stderr: "usage: wiki TITLE\n", exit_code: 2 };
+        if (!ctx.exists(path)) return { stderr: `wiki: ${path} not saved yet; fetching… run the command again in a moment\n`, exit_code: 1 };
+        return ctx.readFile(path).split("\n").slice(0, 40).join("\n") + "\n…\n";
+      },
+    },
+  };
+
+  async function build(config) {
+    sb?.free();
+    sb = await Sandbox.create(config, { commands });
+    $("status").textContent = `${sb.status().shell.commands.length} commands · tools: ${sb.toolSpecs().map((t) => t.name).join(", ")}`;
+    $("cwd").textContent = `${sb.status().shell.cwd}$`;
+  }
+
+  async function run(line) {
+    print(`${$("cwd").textContent} `, "prompt");
+    print(line + "\n");
+    const m = line.match(/^wiki\s+(.+)/);
+    if (m && sb.toolSpecs().some((t) => t.name === "web_fetch")) {
+      const title = m[1].trim().replace(/ /g, "_");
+      const path = `/wiki/${title}.txt`;
+      if (!(await sb.execute("read", { path })).ok) {
+        const r = await sb.execute("web_fetch", { url: `https://en.wikipedia.org/wiki/${encodeURIComponent(title)}`, save_to: path });
+        if (!r.ok) { print(`${r.error.code}: ${r.error.message}\n`, "err"); return; }
+      }
+    }
+    const r = await sb.execute("bash", { command: line });
+    if (!r.ok) { print(`${r.error.code}: ${r.error.message}\n`, "err"); return; }
+    if (r.output.stdout) print(r.output.stdout);
+    if (r.output.stderr) print(r.output.stderr, "err");
+    if (r.output.exit_code) print(`[exit ${r.output.exit_code}]\n`, "meta");
+    $("cwd").textContent = `${r.output.cwd}$`;
+  }
+
+  $("cmdform").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const line = $("cmd").value;
+    if (!line.trim()) return;
+    history.push(line); hpos = history.length;
+    $("cmd").value = "";
+    await run(line);
+  });
+  $("cmd").addEventListener("keydown", (e) => {
+    if (e.key === "ArrowUp" && hpos > 0) { $("cmd").value = history[--hpos]; e.preventDefault(); }
+    if (e.key === "ArrowDown") { hpos = Math.min(history.length, hpos + 1); $("cmd").value = history[hpos] ?? ""; e.preventDefault(); }
+  });
+
+  $("wikiform").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const box = $("results");
+    box.textContent = "searching…";
+    const r = await sb.execute("web_search", { query: $("q").value });
+    box.textContent = "";
+    if (!r.ok) { box.innerHTML = `<div class="err"></div>`; box.firstChild.textContent = `${r.error.code}: ${r.error.message}`; return; }
+    for (const hit of r.output.results) {
+      const div = document.createElement("div");
+      const a = document.createElement("a");
+      a.href = "#"; a.textContent = hit.title;
+      a.onclick = async (ev) => {
+        ev.preventDefault();
+        await run(`wiki ${hit.title}`);
+      };
+      const small = document.createElement("small");
+      small.textContent = hit.snippet;
+      div.append(a, small);
+      box.append(div);
+    }
+  });
+
+  for (const name of Object.keys(presets)) $("preset").append(new Option(name, name));
+  $("preset").onchange = () => { $("config").value = JSON.stringify(presets[$("preset").value], null, 2); };
+  $("apply").onclick = async () => {
+    try { await build(JSON.parse($("config").value)); print("sandbox rebuilt\n", "meta"); }
+    catch (e) { print(String(e.message ?? e) + "\n", "err"); }
+  };
+  $("snap").onclick = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([sb.snapshot()], { type: "application/json" }));
+    a.download = "jadebox-snapshot.json";
+    a.click();
+  };
+  $("showstatus").onclick = () => print(JSON.stringify(sb.status(), null, 2) + "\n", "meta");
+
+  $("preset").onchange();
+  try {
+    await build(presets["Coding workspace"]);
+  } catch (e) {
+    $("status").textContent = "failed to start";
+    print(String(e?.message ?? e) + "\n", "err");
+  }
+  print("JadeBox is running in this tab. Type `help` to list commands.\n", "meta");
+  const auto = new URLSearchParams(location.search).get("cmd");
+  if (auto) await run(auto);
+  document.body.dataset.ready = "1";
+</script>
+</body>
+</html>
