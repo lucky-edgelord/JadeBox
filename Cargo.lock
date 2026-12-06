@@ -124,6 +124,10 @@ dependencies = [
 [[package]]
 name = "jadebox-cli"
 version = "0.1.0"
+dependencies = [
+ "jadebox",
+ "serde_json",
+]
 
 [[package]]
 name = "jadebox-commands"

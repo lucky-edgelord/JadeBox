@@ -1,0 +1,21 @@
+[build-system]
+requires = ["maturin>=1.5,<2"]
+build-backend = "maturin"
+
+[project]
+name = "jadebox"
+version = "0.1.0"
+description = "A configurable, capability-sandboxed shell and virtual filesystem for agent harnesses and agent training"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT OR Apache-2.0" }
+classifiers = [
+  "Programming Language :: Rust",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Libraries",
+]
+
+[tool.maturin]
+python-source = "python"
+module-name = "jadebox._jadebox"
+features = []

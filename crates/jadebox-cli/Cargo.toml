@@ -1,4 +1,18 @@
 [package]
 name = "jadebox-cli"
+description = "JadeBox command-line tool: run scripts, REPL, JSON-RPC server, schema export"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "jadebox"
+path = "src/main.rs"
+
+[features]
+default = []
+wasm = ["jadebox/wasm"]
+
+[dependencies]
+jadebox = { workspace = true }
+serde_json = { workspace = true }

@@ -8,3 +8,7 @@ __pycache__/
 node_modules/
 bindings/js/pkg/
 dist/
+bindings/python/target/
+bindings/js/target/
+examples/plugins/*/target/
+crates/jadebox-plugin-sdk/target/

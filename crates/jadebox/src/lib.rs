@@ -24,6 +24,7 @@ pub mod web;
 mod wasm_loader;
 
 pub use config::Config;
+pub use jadebox_commands as commands;
 pub use jadebox_shell as shell;
 pub use jadebox_vfs as vfs;
 pub use sandbox::{Bindings, PluginLoader, PluginOptions, Sandbox, SandboxBuilder, SandboxSnapshot, ToolHandler};
