@@ -1,4 +1,14 @@
 [package]
 name = "jadebox-commands"
+description = "JadeBox standard plugin modules (coreutils-style commands) for the JadeBox shell"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+
+[dependencies]
+jadebox-shell = { workspace = true }
+jadebox-vfs = { workspace = true }
+regex-lite = "0.1"
+similar = { workspace = true }
+base64 = { workspace = true }
+serde_json = { workspace = true }

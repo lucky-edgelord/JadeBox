@@ -62,6 +62,11 @@ pub trait HostServices: Send + Sync {
         Err(format!("tool `{}` is not available", tool))
     }
     fn now_ms(&self) -> u64;
+    /// Whether an implementation for `tool` is registered.
+    fn has_tool(&self, tool: &str) -> bool {
+        let _ = tool;
+        false
+    }
 }
 
 /// Default host: wall clock, no tools.

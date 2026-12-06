@@ -25,7 +25,7 @@ base64 = "0.22"
 thiserror = "2"
 similar = "2"
 schemars = "1"
-jadebox-vfs = { path = "crates/jadebox-vfs" }
+jadebox-vfs = { path = "crates/jadebox-vfs", default-features = false }
 jadebox-shell = { path = "crates/jadebox-shell" }
 jadebox-commands = { path = "crates/jadebox-commands" }
 jadebox-wasm = { path = "crates/jadebox-wasm" }

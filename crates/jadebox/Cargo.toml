@@ -1,4 +1,24 @@
 [package]
 name = "jadebox"
+description = "JadeBox: a configurable, capability-sandboxed shell and virtual filesystem for agent harnesses"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["host-fs"]
+host-fs = ["jadebox-vfs/host-fs"]
+# Load user-written WebAssembly component plugins (wasmtime). Native targets only.
+wasm = ["dep:jadebox-wasm"]
+
+[dependencies]
+jadebox-vfs = { workspace = true }
+jadebox-shell = { workspace = true }
+jadebox-commands = { workspace = true }
+jadebox-wasm = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+schemars = { workspace = true }
+similar = { workspace = true }
+base64 = { workspace = true }

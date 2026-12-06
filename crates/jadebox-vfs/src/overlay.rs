@@ -52,6 +52,15 @@ impl OverlayFs {
         }
     }
 
+    /// Hide a lower-layer path (used when restoring an overlay from a snapshot).
+    pub fn whiteout(&self, path: &str) {
+        self.whiteouts.write().unwrap().insert(path.to_string());
+    }
+
+    pub fn lower(&self) -> &Arc<dyn Vfs> {
+        &self.lower
+    }
+
     /// The changes relative to the lower layer: upper files and whiteouts.
     pub fn diff(&self) -> (Vec<String>, Vec<String>) {
         let mut changed = Vec::new();
