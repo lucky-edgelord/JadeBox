@@ -1,0 +1,15 @@
+{
+  "$schema": "../../schema/jadebox.config.schema.json",
+  "name": "rl-episode",
+  "resources": {"cpus": 2, "memory_mb": 128, "max_inodes": 20000, "max_output_kb": 64},
+  "determinism": {"clock_ms": 1796521380000, "random_seed": 42},
+  "filesystem": {
+    "mounts": [
+      {"path": "/", "type": "ram", "files": {
+        "task/instructions.md": "Find the line in data/log.txt that contains ERROR and write its timestamp to answer.txt\n",
+        "task/data/log.txt": "2026-01-01T10:00 INFO boot\n2026-01-01T10:05 ERROR disk full\n2026-01-01T10:06 INFO retry\n"
+      }}
+    ]
+  },
+  "shell": {"cwd": "/task", "commands": ["pack:coreutils", "pack:text"]}
+}

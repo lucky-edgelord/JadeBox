@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2, wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace
+      - name: Core builds for the browser
+        run: cargo build -p jadebox --no-default-features --target wasm32-unknown-unknown
+      - name: Example plugin
+        run: cargo build --release --target wasm32-wasip2
+        working-directory: examples/plugins/wordfreq
+      - name: CLI with WebAssembly plugins
+        run: |
+          cargo build -p jadebox-cli --features wasm
+          ./target/debug/jadebox check examples/configs/wasm-plugins.json
+          ./target/debug/jadebox run -C examples/configs/wasm-plugins.json -c 'wordfreq -n 1 story.txt'
+      - name: Config schema is up to date
+        run: |
+          ./target/debug/jadebox schema > /tmp/schema.json
+          diff -u schema/jadebox.config.schema.json /tmp/schema.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Node client
+        run: JADEBOX_BIN=../../target/debug/jadebox node --test test.mjs
+        working-directory: bindings/js
+
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build and test
+        working-directory: bindings/python
+        run: |
+          python -m venv .venv
+          . .venv/bin/activate
+          pip install maturin pytest
+          maturin develop
+          pytest -q tests

@@ -137,9 +137,20 @@ fn real_main(argv: Vec<String>) -> Result<u8, String> {
     }
 }
 
-/// For `check`: stand-in host commands/tools so configs referencing them validate.
-fn rpc_free_bindings(_path: &str) -> Result<Bindings, String> {
-    Ok(Bindings::default())
+/// For `check`: stand-ins for host commands so configs referencing them validate.
+fn rpc_free_bindings(path: &str) -> Result<Bindings, String> {
+    let cfg = Config::from_file(path).map_err(|e| e.to_string())?;
+    let mut b = Bindings::default();
+    for spec in &cfg.shell.commands {
+        let src = match spec {
+            jadebox::config::CommandSpec::Source(s) => s.clone(),
+            jadebox::config::CommandSpec::Full(d) => d.source.clone(),
+        };
+        if let Some(id) = src.strip_prefix("host:") {
+            b.commands.insert(id.into(), jadebox::shell::command_fn("host command (not connected)", "", |ctx| ctx.fail("not connected")));
+        }
+    }
+    Ok(b)
 }
 
 fn repl(cfg: Config) -> Result<u8, String> {

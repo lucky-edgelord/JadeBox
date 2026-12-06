@@ -1,0 +1,23 @@
+{
+  "$schema": "../../schema/jadebox.config.schema.json",
+  "name": "coding-agent",
+  "resources": {"cpus": 4, "memory_mb": 512, "max_file_size_mb": 16, "max_inodes": 100000, "max_output_kb": 256},
+  "filesystem": {
+    "mounts": [
+      {"path": "/", "type": "ram", "files": {"tmp": {"dir": true}}},
+      {"path": "/workspace", "type": "overlay", "lower": {"type": "ram", "files": {
+        "README.md": "# Task\nMake the tests in tests/ pass.\n",
+        "src/lib.py": "def add(a, b):\n    return a - b\n",
+        "tests/test_lib.py": "from src.lib import add\n\ndef test_add():\n    assert add(2, 3) == 5\n"
+      }}}
+    ]
+  },
+  "tools": {
+    "web_fetch": {"enabled": true, "allowed_domains": ["docs.python.org"], "max_response_bytes": 200000}
+  },
+  "shell": {
+    "cwd": "/workspace",
+    "env": {"HOME": "/workspace", "LANG": "C.UTF-8"},
+    "commands": ["pack:coreutils", "pack:text"]
+  }
+}

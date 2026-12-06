@@ -1,0 +1,841 @@
+{
+  "$defs": {
+    "CommandDef": {
+      "additionalProperties": false,
+      "description": "A command with explicit capabilities.",
+      "properties": {
+        "fs_read": {
+          "default": null,
+          "description": "Paths this command may read (and list). Omit for unrestricted.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "fs_write": {
+          "default": null,
+          "description": "Paths this command may write. Omit for unrestricted.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "fuel": {
+          "default": null,
+          "description": "WebAssembly only: fuel per invocation (default `resources.plugin_fuel`).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "memory_mb": {
+          "default": null,
+          "description": "WebAssembly only: memory cap in MiB (default `resources.plugin_memory_mb`).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "default": null,
+          "description": "Name the command is invoked by. Defaults to the source's name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "description": "`builtin:NAME`, `pack:NAME`, `host:ID`, `wasm:HOST_PATH` or `wasm-vfs:/VFS/PATH`.",
+          "type": "string"
+        },
+        "summary": {
+          "default": null,
+          "description": "One-line description shown by `help` and `status` (overrides the module's own).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tools": {
+          "default": [],
+          "description": "External tools this command may call (e.g. `[\"http_request\"]`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "usage": {
+          "default": null,
+          "description": "Usage line shown by `help NAME`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "type": "object"
+    },
+    "CommandSpec": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/CommandDef"
+        }
+      ]
+    },
+    "CustomTool": {
+      "additionalProperties": false,
+      "description": "A custom host-implemented tool.",
+      "properties": {
+        "description": {
+          "default": "",
+          "description": "Description shown to the model.",
+          "type": "string"
+        },
+        "input_schema": {
+          "default": {
+            "type": "object"
+          },
+          "description": "JSON Schema for the tool input."
+        }
+      },
+      "type": "object"
+    },
+    "Determinism": {
+      "additionalProperties": false,
+      "description": "Reproducibility controls (useful for agent training).",
+      "properties": {
+        "clock_ms": {
+          "default": null,
+          "description": "If set, the clock is frozen at this Unix time in milliseconds (file timestamps, `date`).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "random_seed": {
+          "default": null,
+          "description": "Seed for `$RANDOM`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Filesystem": {
+      "additionalProperties": false,
+      "properties": {
+        "mounts": {
+          "default": [],
+          "description": "Drives to mount. If no drive is mounted at `/`, an empty RAM drive is added there.",
+          "items": {
+            "$ref": "#/$defs/MountSpec"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "Flush": {
+      "oneOf": [
+        {
+          "const": "manual",
+          "description": "Only when `sync` / `save` is called.",
+          "type": "string"
+        },
+        {
+          "const": "on_write",
+          "description": "After every change.",
+          "type": "string"
+        },
+        {
+          "const": "on_exit",
+          "description": "When the sandbox is dropped or closed.",
+          "type": "string"
+        }
+      ]
+    },
+    "HttpPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_domains": {
+          "default": [],
+          "description": "If non-empty, only these domains (and their subdomains) may be contacted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "allowed_methods": {
+          "default": [
+            "GET",
+            "HEAD",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE"
+          ],
+          "description": "Allowed HTTP methods (upper case).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "blocked_domains": {
+          "default": [],
+          "description": "Domains (and subdomains) that may never be contacted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "max_response_bytes": {
+          "default": 1048576,
+          "description": "Response bodies are truncated beyond this many bytes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "LowerSpec": {
+      "description": "Lower layer of an overlay.",
+      "oneOf": [
+        {
+          "description": "In-memory drive, counted against `resources.memory_mb`.",
+          "properties": {
+            "type": {
+              "const": "ram",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "In-memory drive loaded from / saved to a JSON snapshot, counted against `resources.disk_mb`.",
+          "properties": {
+            "flush": {
+              "$ref": "#/$defs/Flush",
+              "default": "on_exit"
+            },
+            "snapshot": {
+              "default": null,
+              "description": "Inline snapshot to start from (used when `source` is absent or does not exist yet)."
+            },
+            "source": {
+              "default": null,
+              "description": "Host file holding the snapshot (created on first save if missing).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "json",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A directory on the host, confined with capability-based access. Native builds only.",
+          "properties": {
+            "source": {
+              "description": "Host directory path.",
+              "type": "string"
+            },
+            "type": {
+              "const": "host",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "source"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Copy-on-write layer: writes go to memory, the lower drive is never modified.",
+          "properties": {
+            "lower": {
+              "$ref": "#/$defs/LowerSpec",
+              "description": "The read-only lower drive."
+            },
+            "type": {
+              "const": "overlay",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "lower"
+          ],
+          "type": "object"
+        }
+      ],
+      "properties": {
+        "files": {
+          "additionalProperties": {
+            "$ref": "#/$defs/SeedFile"
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "MountSpec": {
+      "description": "One mounted drive.",
+      "oneOf": [
+        {
+          "description": "In-memory drive, counted against `resources.memory_mb`.",
+          "properties": {
+            "type": {
+              "const": "ram",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "In-memory drive loaded from / saved to a JSON snapshot, counted against `resources.disk_mb`.",
+          "properties": {
+            "flush": {
+              "$ref": "#/$defs/Flush",
+              "default": "on_exit"
+            },
+            "snapshot": {
+              "default": null,
+              "description": "Inline snapshot to start from (used when `source` is absent or does not exist yet)."
+            },
+            "source": {
+              "default": null,
+              "description": "Host file holding the snapshot (created on first save if missing).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "json",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A directory on the host, confined with capability-based access. Native builds only.",
+          "properties": {
+            "source": {
+              "description": "Host directory path.",
+              "type": "string"
+            },
+            "type": {
+              "const": "host",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "source"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Copy-on-write layer: writes go to memory, the lower drive is never modified.",
+          "properties": {
+            "lower": {
+              "$ref": "#/$defs/LowerSpec",
+              "description": "The read-only lower drive."
+            },
+            "type": {
+              "const": "overlay",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "lower"
+          ],
+          "type": "object"
+        }
+      ],
+      "properties": {
+        "files": {
+          "additionalProperties": {
+            "$ref": "#/$defs/SeedFile"
+          },
+          "description": "Files to create at startup, keyed by path relative to the mount root.",
+          "type": "object"
+        },
+        "path": {
+          "description": "Absolute mount point, e.g. `/workspace`.",
+          "type": "string"
+        },
+        "read_only": {
+          "default": false,
+          "type": "boolean"
+        },
+        "size_mb": {
+          "default": null,
+          "description": "Size limit for this drive alone, in MiB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "NetPolicy": {
+      "additionalProperties": false,
+      "description": "Network policy enforced by JadeBox before the host handler is called.",
+      "properties": {
+        "allowed_domains": {
+          "default": [],
+          "description": "If non-empty, only these domains (and their subdomains) may be contacted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "blocked_domains": {
+          "default": [],
+          "description": "Domains (and subdomains) that may never be contacted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "max_response_bytes": {
+          "default": 1048576,
+          "description": "Response bodies are truncated beyond this many bytes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "Resources": {
+      "additionalProperties": false,
+      "description": "Container-style resource limits. `null` means unlimited.",
+      "properties": {
+        "cpus": {
+          "default": 1,
+          "description": "Pipeline stages that may run in parallel. Longer pipelines run stage by stage (buffered).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "disk_mb": {
+          "default": null,
+          "description": "Disk budget in MiB for persistent drives (JSON and host mounts). Host drives count growth since mount.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "max_call_depth": {
+          "default": 200,
+          "description": "Maximum function nesting depth in the shell.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_file_size_mb": {
+          "default": null,
+          "description": "Largest single file in MiB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "max_inodes": {
+          "default": null,
+          "description": "Maximum number of files plus directories across all drives.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "max_output_kb": {
+          "default": 1024,
+          "description": "Captured stdout/stderr per tool call, in KiB (truncated beyond).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_pipe_buffer_mb": {
+          "default": 64,
+          "description": "Largest buffered pipe or command substitution, in MiB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memory_mb": {
+          "default": null,
+          "description": "Memory budget in MiB: RAM drives, overlay upper layers, pipe buffers and captured output.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "plugin_fuel": {
+          "default": null,
+          "description": "Default per-invocation fuel (instruction budget) for WebAssembly plugins. `null` = unlimited.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "plugin_memory_mb": {
+          "default": 64,
+          "description": "Default per-invocation memory cap for WebAssembly plugins, in MiB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "SeedFile": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "properties": {
+            "base64": {
+              "type": "string"
+            },
+            "mode": {
+              "default": null,
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "base64"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "dir": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "dir"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "mode": {
+              "default": null,
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "Initial file contents: a UTF-8 string, `{\"base64\": \"...\"}`, or `{\"dir\": true}`."
+    },
+    "ShellConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "commands": {
+          "default": [],
+          "description": "Shell commands to install. The shell starts with none.\nEach entry is a source string (`\"builtin:grep\"`, `\"pack:coreutils\"`, `\"host:sensor\"`, `\"wasm:plugins/lint.wasm\"`)\nor an object with a name, source and capabilities.",
+          "items": {
+            "$ref": "#/$defs/CommandSpec"
+          },
+          "type": "array"
+        },
+        "cwd": {
+          "default": "/",
+          "description": "Initial working directory.",
+          "type": "string"
+        },
+        "disable_intrinsics": {
+          "default": [],
+          "description": "Language intrinsics to disable (e.g. `[\"eval\", \"source\"]`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "env": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Initial exported environment.",
+          "type": "object"
+        },
+        "persistent": {
+          "default": true,
+          "description": "Keep variables, functions and cwd between `bash` calls.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "Tools": {
+      "additionalProperties": false,
+      "description": "Which tools the sandbox exposes. `bash`, `read`, `write`, `edit` and `delete` are on by default;\n`status` is always on; the web tools must be enabled and need a host-provided implementation.",
+      "properties": {
+        "bash": {
+          "default": true,
+          "type": "boolean"
+        },
+        "custom": {
+          "additionalProperties": {
+            "$ref": "#/$defs/CustomTool"
+          },
+          "description": "Extra host-implemented tools, by name (enabled when listed).",
+          "type": "object"
+        },
+        "delete": {
+          "default": true,
+          "type": "boolean"
+        },
+        "edit": {
+          "default": true,
+          "type": "boolean"
+        },
+        "http_request": {
+          "$ref": "#/$defs/HttpPolicy",
+          "default": {
+            "allowed_domains": [],
+            "allowed_methods": [
+              "GET",
+              "HEAD",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE"
+            ],
+            "blocked_domains": [],
+            "enabled": false,
+            "max_response_bytes": 1048576
+          }
+        },
+        "read": {
+          "default": true,
+          "type": "boolean"
+        },
+        "web_fetch": {
+          "$ref": "#/$defs/NetPolicy",
+          "default": {
+            "allowed_domains": [],
+            "blocked_domains": [],
+            "enabled": false,
+            "max_response_bytes": 1048576
+          }
+        },
+        "web_search": {
+          "$ref": "#/$defs/WebSearchPolicy",
+          "default": {
+            "enabled": false,
+            "max_results": 10
+          }
+        },
+        "write": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "WebSearchPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "max_results": {
+          "default": 10,
+          "description": "Upper bound on `max_results` requested by the caller.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A complete JadeBox sandbox definition.",
+  "properties": {
+    "$schema": {
+      "description": "Optional JSON Schema reference (ignored).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "determinism": {
+      "$ref": "#/$defs/Determinism",
+      "default": {
+        "clock_ms": null,
+        "random_seed": null
+      }
+    },
+    "filesystem": {
+      "$ref": "#/$defs/Filesystem",
+      "default": {
+        "mounts": []
+      }
+    },
+    "name": {
+      "default": "jadebox",
+      "description": "Human-readable name, reported by `status`.",
+      "type": "string"
+    },
+    "resources": {
+      "$ref": "#/$defs/Resources",
+      "default": {
+        "cpus": 1,
+        "disk_mb": null,
+        "max_call_depth": 200,
+        "max_file_size_mb": null,
+        "max_inodes": null,
+        "max_output_kb": 1024,
+        "max_pipe_buffer_mb": 64,
+        "memory_mb": null,
+        "plugin_fuel": null,
+        "plugin_memory_mb": 64
+      }
+    },
+    "shell": {
+      "$ref": "#/$defs/ShellConfig",
+      "default": {
+        "commands": [],
+        "cwd": "/",
+        "disable_intrinsics": [],
+        "env": {},
+        "persistent": true
+      }
+    },
+    "tools": {
+      "$ref": "#/$defs/Tools",
+      "default": {
+        "bash": true,
+        "delete": true,
+        "edit": true,
+        "http_request": {
+          "allowed_domains": [],
+          "allowed_methods": [
+            "GET",
+            "HEAD",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE"
+          ],
+          "blocked_domains": [],
+          "enabled": false,
+          "max_response_bytes": 1048576
+        },
+        "read": true,
+        "web_fetch": {
+          "allowed_domains": [],
+          "blocked_domains": [],
+          "enabled": false,
+          "max_response_bytes": 1048576
+        },
+        "web_search": {
+          "enabled": false,
+          "max_results": 10
+        },
+        "write": true
+      }
+    },
+    "version": {
+      "default": 1,
+      "description": "Config format version. Currently 1.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "title": "Config",
+  "type": "object"
+}

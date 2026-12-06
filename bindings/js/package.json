@@ -1,0 +1,11 @@
+{
+  "name": "jadebox",
+  "version": "0.1.0",
+  "description": "Node.js client for JadeBox sandboxes (talks JSON-RPC to `jadebox serve`)",
+  "type": "module",
+  "main": "jadebox.mjs",
+  "types": "jadebox.d.ts",
+  "files": ["jadebox.mjs", "jadebox.d.ts"],
+  "scripts": { "test": "node --test test.mjs" },
+  "license": "MIT OR Apache-2.0"
+}

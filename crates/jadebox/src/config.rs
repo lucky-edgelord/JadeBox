@@ -394,11 +394,23 @@ impl Default for ShellConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[derive(Debug, Clone, Serialize, JsonSchema, PartialEq)]
 #[serde(untagged)]
 pub enum CommandSpec {
     Source(String),
     Full(CommandDef),
+}
+
+// Hand-written so that mistakes inside an object entry produce a precise error.
+impl<'de> Deserialize<'de> for CommandSpec {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        match serde_json::Value::deserialize(d)? {
+            serde_json::Value::String(s) => Ok(CommandSpec::Source(s)),
+            v @ serde_json::Value::Object(_) => serde_json::from_value(v).map(CommandSpec::Full).map_err(|e| D::Error::custom(format!("in shell.commands entry: {}", e))),
+            _ => Err(D::Error::custom("shell.commands entries must be a source string or an object")),
+        }
+    }
 }
 
 /// A command with explicit capabilities.

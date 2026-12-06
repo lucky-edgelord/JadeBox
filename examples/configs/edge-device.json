@@ -1,0 +1,25 @@
+{
+  "$schema": "../../schema/jadebox.config.schema.json",
+  "name": "greenhouse-controller",
+  "resources": {"cpus": 1, "memory_mb": 16, "disk_mb": 8, "max_file_size_mb": 1, "max_inodes": 2000, "max_output_kb": 64, "plugin_memory_mb": 8, "plugin_fuel": 50000000},
+  "filesystem": {
+    "mounts": [
+      {"path": "/", "type": "ram", "files": {"etc/device.conf": "zone=north\nsetpoint_c=24\n"}},
+      {"path": "/var/state", "type": "json", "source": "greenhouse-state.json", "flush": "on_write", "size_mb": 4}
+    ]
+  },
+  "tools": {
+    "delete": false,
+    "http_request": {"enabled": true, "allowed_domains": ["device.local"], "allowed_methods": ["GET", "POST"], "max_response_bytes": 65536}
+  },
+  "shell": {
+    "cwd": "/var/state",
+    "env": {"ZONE": "north"},
+    "disable_intrinsics": ["eval", "source", "."],
+    "commands": [
+      "builtin:echo", "builtin:cat", "builtin:grep", "builtin:date", "builtin:test", "builtin:[",
+      {"name": "sensor", "source": "host:sensor", "summary": "read a sensor: sensor temp|humidity", "usage": "sensor NAME"},
+      {"name": "vent", "source": "host:vent", "tools": ["http_request"], "fs_write": ["/var/state"], "summary": "open or close a vent: vent open|close"}
+    ]
+  }
+}

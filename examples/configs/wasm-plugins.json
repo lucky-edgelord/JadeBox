@@ -1,0 +1,13 @@
+{
+  "$schema": "../../schema/jadebox.config.schema.json",
+  "name": "wasm-plugins",
+  "resources": {"plugin_memory_mb": 32, "plugin_fuel": 1000000000},
+  "filesystem": {"mounts": [{"path": "/", "type": "ram", "files": {"docs/story.txt": "the cat sat on the mat with the hat"}}]},
+  "shell": {
+    "cwd": "/docs",
+    "commands": [
+      "pack:coreutils",
+      {"name": "wordfreq", "source": "wasm:../plugins/wordfreq/target/wasm32-wasip2/release/wordfreq.wasm", "fs_read": ["/docs"], "summary": "most frequent words", "usage": "wordfreq [-n N] [FILE]..."}
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "$schema": "../../schema/jadebox.config.schema.json",
+  "name": "auditor",
+  "resources": {"memory_mb": 64},
+  "filesystem": {
+    "mounts": [
+      {"path": "/", "type": "ram"},
+      {"path": "/repo", "type": "host", "source": ".", "read_only": true}
+    ]
+  },
+  "tools": {"write": false, "edit": false, "delete": false},
+  "shell": {"cwd": "/repo", "commands": ["pack:readonly"], "disable_intrinsics": ["eval"]}
+}
